@@ -1,5 +1,5 @@
 // PhotoModèle pour iPad, tablettes et téléphones. Developed by Lassaad Turki
-import {visages, corps, enCache, telecharger, FICHIERS_VISAGE, FICHIERS_CORPS} from './analyse.js';
+import {visages, corps, enCache, telecharger, APK, FICHIERS_VISAGE, FICHIERS_CORPS} from './analyse.js';
 
 const $ = i => document.getElementById(i);
 const cv = $('c'), g = cv.getContext('2d');
@@ -13,7 +13,7 @@ const DEFAUTS = {format: 'A4', orientation: 'auto', marge: 1, papier: 21, unite:
   grille: true, grille_mode: 'nombre', colonnes: 8, case_cm: 2, epaisseur: 1, opacite: 80,
   couleur_grille: '#ff3b30', numeros: true, gris: false,
   visage: false, modele: 'detaille', points: true, contours: true, axes: true,
-  l_boule: true, l_tiers: true, l_machoire: true, op_visage: 100, couleur_visage: '#35e0c8',
+  l_boule: true, l_tiers: true, l_machoire: true, p_faces: true, p_canon: true, p_crane: true, p_ombre: false, op_visage: 100, couleur_visage: '#35e0c8',
   corps: false, sujet: 'auto', c_points: true, c_os: true, c_axes: true, c_croix: true,
   c_angles: true, c_noms: false, op_corps: 100, couleur_corps: '#ffd60a'};
 let o = {...DEFAUTS};
@@ -223,7 +223,7 @@ function peindre() {
   if (o.corps) { g.globalAlpha = o.op_corps / 100; lesCorps.forEach(c => unCorps(C, c)); }
   if (o.visage) {
     g.globalAlpha = o.op_visage / 100;
-    lesVisages.forEach(v => o.modele === 'loomis' ? unLoomis(C, v) : unVisage(C, v));
+    lesVisages.forEach(v => o.modele === 'loomis' ? unLoomis(C, v) : o.modele === 'plans' ? unPlans(C, v) : unVisage(C, v));
   }
   g.globalAlpha = 1;
   mesures.forEach(m => uneMesure(...m));
@@ -415,12 +415,145 @@ function loomis(v, w, h) {
   const point = (x, y, z) => { const s = c.map((a, i) => a + x * r[i] + y * u[i] + z * f[i]); return [s[0], -s[1]]; };
   const profil = y => y >= 0 ? Math.sqrt(Math.max(0, R * R - y * y)) : R + (menton - R) * Math.min(1, -y / (2 * tiers));
   const moy = (a, b) => (pdt(P[a], u) + pdt(P[b], u)) / 2 - sourcils;
-  return {P, r, R, tiers, plan, point, profil, nez: pdt(P[2], u) - sourcils, bouche: moy(13, 14), yeux: moy(468, 473),
+  return {P, r, u, f, c, R, tiers, plan, point, profil, nez: pdt(P[2], u) - sourcils, bouche: moy(13, 14), yeux: moy(468, 473),
     horizontale(y, demi) {
       const creux = (R - plan * .894) * (demi / plan) ** 2, s = [];
       for (let t = -12; t <= 12; t++) s.push(point(t / 12 * demi, y, profil(y) - creux * (t / 12) ** 2));
       return s;
     }};
+}
+// --- plans du visage : facettes du côté gauche de l'image, l'autre côté par symétrie
+const PLANS_COTE = [
+  [54, 103, 67, 69, 66, 105, 63, 68],
+  [21, 54, 68, 63, 70, 71],
+  [162, 21, 71, 70, 156, 139],
+  [127, 162, 139, 156, 143, 34],
+  [107, 66, 105, 63, 70, 46, 53, 52, 65, 55],
+  [46, 70, 156, 143, 35, 226, 113],
+  [55, 65, 52, 53, 46, 113, 226, 130, 33, 246, 161, 160, 159, 158, 157, 173, 133, 243, 193],
+  [33, 7, 163, 144, 145, 153, 154, 155, 133, 243, 233, 232, 231, 230, 229, 228, 31, 226, 130],
+  [233, 232, 231, 230, 229, 228, 31, 117, 118, 101, 100, 47, 128],
+  [127, 34, 143, 35, 226, 31, 111, 116, 227, 234],
+  [31, 117, 118, 101, 50, 123, 116, 111],
+  [47, 100, 101, 50, 205, 206, 203, 129, 49, 209, 126],
+  [193, 243, 233, 128, 47, 126, 209, 49, 131, 134, 51, 3, 196, 122],
+  [51, 134, 131, 49, 129, 98, 75, 79, 237, 44, 45],
+  [44, 237, 79, 75, 98, 97, 2, 94, 19],
+  [129, 98, 97, 167, 37, 39, 40, 185, 61, 57, 216, 206, 203],
+  [50, 205, 206, 216, 57, 212, 214, 192, 187],
+  [234, 227, 116, 123, 50, 187, 192, 214, 135, 172, 58, 132, 93],
+  [135, 214, 212, 57, 202, 204, 211, 170, 150, 136, 172],
+  [57, 61, 146, 91, 181, 84, 83, 182, 106, 43],
+  [57, 43, 106, 182, 194, 204, 202],
+  [182, 83, 201, 208, 171, 148, 176, 140, 32, 194],
+  [204, 194, 32, 140, 176, 149, 150, 170, 211]];
+const PLANS_CENTRE = [
+  [67, 109, 10, 338, 297, 299, 296, 336, 9, 107, 66, 69],
+  [67, 109, 10, 338, 297, 1297, 1010, 1067],
+  [103, 67, 1067, 1103],
+  [332, 297, 1297, 1332],
+  [54, 103, 1103],
+  [284, 332, 1332],
+  [107, 9, 336, 285, 417, 168, 193, 55],
+  [193, 168, 417, 351, 419, 248, 281, 5, 51, 3, 196, 122],
+  [51, 5, 281, 275, 274, 19, 44, 45],
+  [97, 2, 326, 393, 267, 0, 37, 167],
+  [84, 17, 314, 313, 18, 83],
+  [83, 18, 313, 421, 428, 199, 208, 201],
+  [208, 199, 428, 396, 377, 152, 148, 171]];
+const SYMETRIE = new Map([
+  [3, 248], [7, 249], [21, 251], [31, 261], [32, 262], [33, 263], [34, 264], [35, 265], [37, 267], [39,
+  269], [40, 270], [43, 273], [44, 274], [45, 275], [46, 276], [47, 277], [49, 279], [50, 280], [51,
+  281], [52, 282], [53, 283], [54, 284], [55, 285], [57, 287], [58, 288], [61, 291], [63, 293], [65,
+  295], [66, 296], [67, 297], [68, 298], [69, 299], [70, 300], [71, 301], [75, 305], [79, 309], [83,
+  313], [84, 314], [91, 321], [93, 323], [97, 326], [98, 327], [100, 329], [101, 330], [103, 332], [105,
+  334], [106, 335], [107, 336], [111, 340], [113, 342], [116, 345], [117, 346], [118, 347], [122, 351],
+  [123, 352], [126, 355], [127, 356], [128, 357], [129, 358], [130, 359], [131, 360], [132, 361], [133,
+  362], [134, 363], [135, 364], [136, 365], [139, 368], [140, 369], [143, 372], [144, 373], [145, 374],
+  [146, 375], [148, 377], [149, 378], [150, 379], [153, 380], [154, 381], [155, 382], [156, 383], [157,
+  384], [158, 385], [159, 386], [160, 387], [161, 388], [162, 389], [163, 390], [167, 393], [170, 395],
+  [171, 396], [172, 397], [173, 398], [176, 400], [181, 405], [182, 406], [185, 409], [187, 411], [192,
+  416], [193, 417], [194, 418], [196, 419], [201, 421], [202, 422], [203, 423], [204, 424], [205, 425],
+  [206, 426], [208, 428], [209, 429], [211, 431], [212, 432], [214, 434], [216, 436], [226, 446], [227,
+  447], [228, 448], [229, 449], [230, 450], [231, 451], [232, 452], [233, 453], [234, 454], [237, 457],
+  [243, 463], [246, 466]]);
+const PLANS = [...PLANS_COTE, ...PLANS_COTE.map(p => p.map(i => SYMETRIE.get(i) ?? i)), ...PLANS_CENTRE];
+function unPlans(C, v) {
+  const L = loomis(v, C.w, C.h), {P, R, tiers: T, f: F, c: O} = L, col = o.couleur_visage;
+  const k = Math.max(.4, Math.min(1.2, R / 170)), pt = i => [P[i][0] + C.x, C.y - P[i][1]];
+  const dec = q => [q[0] + C.x, q[1] + C.y];
+  const ligne = (pts, ep, tirets) => {
+    if (!tirets) trait(pts, 'rgba(0,0,0,.43)', (ep + 1.3) * k);
+    trait(pts, col, ep * k, tirets && [5 * k, 4 * k]);
+  };
+  for (const i of [10, 67, 297, 103, 332]) {        // front prolongé jusqu'aux cheveux
+    const d = moins(P[i], O), x = pdt(d, L.r), h = pdt(d, L.u), z = pdt(d, F), haut = T * (1 - .3 * (x / L.plan) ** 2);
+    P[1000 + i] = O.map((c, j) => c + .97 * x * L.r[j] + haut * L.u[j] + (z - .3 * (haut - h)) * F[j]);
+  }
+  const arriere = O.map((c, i) => c - .5 * R * F[i]), faces = [];
+  for (const p of PLANS) {
+    const q = p.map(i => P[i]);
+    let n = [0, 0, 0];
+    q.forEach((a, i) => {                           // normale moyenne (Newell)
+      const b = q[(i + 1) % q.length];
+      n[0] += (a[1] - b[1]) * (a[2] + b[2]); n[1] += (a[2] - b[2]) * (a[0] + b[0]); n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    });
+    n = norme(n);
+    const m = [0, 1, 2].map(i => q.reduce((s, a) => s + a[i], 0) / q.length);
+    if (pdt(n, moins(m, arriere)) < 0) n = n.map(x => -x);
+    if (n[2] > .03) faces.push([p, Math.max(0, pdt(n, [-.49, .56, .67]))]);
+  }
+  if (o.p_ombre) for (const [f, lum] of faces) {
+    const t = Math.round(35 + 215 * lum);
+    g.beginPath(); f.forEach((i, j) => g[j ? 'lineTo' : 'moveTo'](...pt(i))); g.closePath();
+    g.fillStyle = `rgba(${t},${t},${t},.8)`; g.fill();
+  }
+  const x = i => pdt(moins(P[i], O), L.r), z = i => pdt(moins(P[i], O), F);
+  const dedans = (x(362) - x(133)) / 2, dehors = (x(263) - x(33)) / 2, mil = (x(362) + x(133)) / 2;
+  const b = 2 * dehors - dedans, bas = -2 * T, sommet = 2 * L.yeux - bas;   // yeux à mi-hauteur
+  const prof = (z(33) + z(133) + z(362) + z(263)) / 4;
+  if (o.p_canon) {
+    const X = [-b, -dehors, -dedans, dedans, dehors, b].map(a => mil + a);
+    for (const [nom, h, ep] of [['Sommet', sommet, 1.6], ['Cheveux', T, 1.1], ['Sourcils', 0, 1.1], ['Yeux 1/2', L.yeux, 1.6],
+      ['Nez', L.nez, 1.1], ['Bouche 1/3', L.nez + (bas - L.nez) / 3, 1.1], ['Menton', bas, 1.6]]) {
+      const A = dec(L.point(X[0], h, prof)), B = dec(L.point(X[5], h, prof)), D = A[0] > B[0] ? A : B;
+      ligne([A, B], ep);
+      if (R > 70) texte(D[0] + 5, D[1], nom, col, true);
+    }
+    [...X, mil].forEach((a, i) => {
+      const plein = i === 0 || i > 4;
+      ligne([dec(L.point(a, sommet, prof)), dec(L.point(a, bas, prof))], plein ? 1.6 : 1.1, !plein);
+    });
+    if (R > 70) for (let i = 0; i < 5; i++) {
+      const q = dec(L.point((X[i] + X[i + 1]) / 2, bas, prof));
+      texte(q[0], q[1] + 13, String(i + 1), col);
+    }
+  }
+  if (o.p_crane) {
+    const demi = (x(454) - x(234)) / 2 * 1.02, fc = z(234), q = [];
+    for (let a = 0; a <= 180; a += 5) {
+      const c = Math.cos(a * Math.PI / 180), s = Math.max(0, Math.sin(a * Math.PI / 180));
+      q.push(dec(L.point(Math.sign(c) * Math.abs(c) ** .8 * demi, L.yeux + (sommet - L.yeux) * s ** .85, fc + (prof - fc) * s)));
+    }
+    ligne(q, 1.8);
+  }
+  if (o.p_faces) {
+    const vus = new Map();
+    for (const [f] of faces) f.forEach((i, j) => {
+      const e = [i, f[(j + 1) % f.length]].sort((m, n) => m - n);
+      vus.set(e.join(), e);
+    });
+    for (const [c, e] of [['rgba(0,0,0,.43)', 2.7], [col, 1.4]]) {
+      g.beginPath();
+      for (const [a, d] of vus.values()) { g.moveTo(...pt(a)); g.lineTo(...pt(d)); }
+      g.strokeStyle = c; g.lineWidth = e * k; g.lineCap = 'round'; g.stroke();
+    }
+    for (const f of FERMES.slice(5, 7)) ligne([...f, f[0]].map(pt), 1.2);
+    for (const [c, a, d] of IRIS) {
+      const A = pt(a), B = pt(d), q = pt(c);
+      g.beginPath(); g.arc(q[0], q[1], Math.hypot(B[0] - A[0], B[1] - A[1]) / 2, 0, 7); g.lineWidth = 1.2 * k; g.stroke();
+    }
+  }
 }
 function unLoomis(C, v) {
   const L = loomis(v, C.w, C.h), {R, plan, tiers: T} = L, col = o.couleur_visage;
@@ -792,10 +925,12 @@ teinte('Couleur', 'couleur_grille');
 cocher('Numéroter les cases', 'numeros');
 const tracer = aide();
 titre('Repères du visage');
-choix('Modèle', 'modele', [['detaille', 'Détaillé'], ['loomis', 'Loomis']], (c, v) => { regler(c, v); if (!o.visage) basculer('visage'); });
+choix('Modèle', 'modele', [['detaille', 'Détaillé'], ['loomis', 'Loomis'], ['plans', 'Plans']], (c, v) => { regler(c, v); if (!o.visage) basculer('visage'); });
 for (const [m, t, c] of [['detaille', 'Points', 'points'], ['detaille', 'Contours', 'contours'],
   ['detaille', 'Lignes de proportion', 'axes'], ['loomis', 'Boule et plans de côté', 'l_boule'],
-  ['loomis', 'Axe et tiers du visage', 'l_tiers'], ['loomis', 'Mâchoire', 'l_machoire']])
+  ['loomis', 'Axe et tiers du visage', 'l_tiers'], ['loomis', 'Mâchoire', 'l_machoire'],
+  ['plans', 'Plans du visage', 'p_faces'], ['plans', 'Ombrer les plans', 'p_ombre'],
+  ['plans', 'Grille de proportions', 'p_canon'], ['plans', 'Contour du crâne', 'p_crane']])
   visible(cocher(t, c), () => o.modele === m);
 curseur('Opacité', 'op_visage', 10, 100, ' %');
 teinte('Couleur', 'couleur_visage');
@@ -819,7 +954,15 @@ const horsLigne = action('Tout télécharger pour l\'usage hors ligne', async ()
   }
 });
 const TOUT = [...FICHIERS_VISAGE, ...FICHIERS_CORPS];
+if (APK) horsLigne.hidden = true;
 enCache(TOUT).then(v => { if (v) { horsLigne.textContent = 'Prêt pour l\'usage hors ligne'; horsLigne.disabled = true; } });
+if (window.AndroidPM?.licence) {
+  titre('Licence');
+  const l = JSON.parse(AndroidPM.licence());
+  aide(l.mode === 'trial' ? `Version d'essai : ${l.jours} jour${l.jours > 1 ? 's' : ''} restant${l.jours > 1 ? 's' : ''}.`
+    : 'Licence activée' + (l.proprietaire ? ` pour ${l.proprietaire}.` : '.'));
+  action(l.mode === 'trial' ? 'Acheter ou saisir une clé…' : 'Gérer la licence…', () => AndroidPM.pageLicence());
+}
 aide('Developed by Lassaad Turki');
 
 function majAide() {
@@ -836,6 +979,7 @@ $('calibOk').onclick = () => { regler('pxcm', +$('calibVal').value); $('calib').
 // ---------------------------------------------------------------- écran allumé, installation, démarrage
 let veille = null;
 async function eveiller() {
+  if (window.AndroidPM) { AndroidPM.ecran(!!(o.eveil && image)); return; }
   try {
     if (o.eveil && image && document.visibilityState === 'visible') {
       if (!veille || veille.released) veille = await navigator.wakeLock.request('screen');
@@ -845,7 +989,7 @@ async function eveiller() {
 document.addEventListener('visibilitychange', eveiller);
 
 const installe = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-if (!installe) {
+if (!installe && !APK) {
   let invite = null;
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); invite = e; $('installer').hidden = false; $('aideInstall').hidden = true; });
   $('installer').onclick = async () => { await invite?.prompt(); $('installer').hidden = true; };
@@ -863,11 +1007,20 @@ new ResizeObserver(() => {
   peindre();
 }).observe($('scene'));
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (!APK && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 majAide();
 majOutil();
 (async () => {
   const [p, m] = [await base('photo'), await base('mesures')];
   if (p && !image && await charger(p, true) && Array.isArray(m)) { mesures = m; majOutil(); dessiner(); }
 })();
+/** Bouton Retour d'Android : vrai s'il restait quelque chose à fermer. */
+window.retour = () => {
+  if (!$('calib').hidden) $('calib').hidden = true;
+  else if (!$('panneau').hidden) panneau(false);
+  else if ($('barre').hidden) plein(false);
+  else if (outil) boutons.mesurer.click();
+  else return false;
+  return true;
+};
 window.__pm = {get etat() { return {E, ox, oy, W, H, mesures, debut, lesVisages, lesCorps, occupe, o, image, verrou, ajuste}; }, pxCm: () => pxCm(), largeur, page};
