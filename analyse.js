@@ -7,11 +7,13 @@ export const FICHIERS_VISAGE = ['lib/vision.js', 'lib/vision_wasm_internal.js',
 export const FICHIERS_CORPS = ['lib/ort.js', 'lib/ort-wasm.js', 'lib/ort-wasm.wasm',
   'modeles/pose_landmarker_full.task', 'modeles/yolox_tiny.onnx', 'modeles/rtmpose_ap10k.onnx'];
 export const CACHE = 'photomodele-modeles-1';
+// dans l'APK Android, tous les fichiers sont déjà dans l'application
+export const APK = location.hostname === 'appassets.androidplatform.net';
 
 // lit un fichier depuis l'appareil, ou le télécharge une seule fois
 async function octets(f) {
   let c = null;
-  try {
+  if (!APK) try {
     c = await caches.open(CACHE);
     const r = await c.match(url(f));
     if (r) return new Uint8Array(await r.arrayBuffer());
@@ -22,6 +24,7 @@ async function octets(f) {
   return new Uint8Array(await r.arrayBuffer());
 }
 export async function enCache(liste) {
+  if (APK) return true;
   try {
     const c = await caches.open(CACHE);
     for (const f of liste) if (!await c.match(url(f))) return false;
