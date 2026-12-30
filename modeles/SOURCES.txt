@@ -1,0 +1,5 @@
+Composants (licences Apache 2.0 et MIT) :
+face_landmarker.task, pose_landmarker_full.task, lib/vision* : Google MediaPipe (Apache 2.0)
+yolox_tiny.onnx : Megvii YOLOX (Apache 2.0)
+rtmpose_ap10k.onnx : OpenMMLab RTMPose-m AP-10K (Apache 2.0), version int8 du dépôt GitHub ford442/cat_formation
+lib/ort* : Microsoft ONNX Runtime Web (MIT)

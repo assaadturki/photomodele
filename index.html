@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>PhotoModèle</title>
+<meta name="theme-color" content="#2b2b2b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="PhotoModèle">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icones/180.png">
+<link rel="icon" href="icones/192.png">
+<style>
+:root{--fond:#2b2b2b;--bouton:#3d3d3d;--bord:#505050;--texte:#ececec;--doux:#b8b8b8;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--fond);
+  color:var(--texte);font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{position:fixed;inset:0;display:flex;flex-direction:column;-webkit-user-select:none;user-select:none;
+  -webkit-touch-callout:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+#milieu{flex:1;min-height:0;display:flex;position:relative}
+#scene{flex:1;min-width:0;position:relative;background:#3a3a3a}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#barre{display:flex;gap:4px;overflow-x:auto;padding:5px 6px calc(5px + env(safe-area-inset-bottom));
+  scrollbar-width:none;background:var(--fond)}
+#barre::-webkit-scrollbar{display:none}
+#barre button{flex:1 0 62px;max-width:104px;min-height:52px;padding:5px 3px 4px;border:0;border-radius:8px;
+  background:none;color:var(--texte);font:inherit;font-size:12px;display:flex;flex-direction:column;
+  align-items:center;gap:3px;touch-action:manipulation}
+#barre svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+button[aria-pressed=true]{background:#e0e0e0!important;color:#1c1c1c!important}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.b{min-height:44px;padding:0 16px;border:1px solid var(--bord);border-radius:8px;background:var(--bouton);
+  color:var(--texte);font:inherit;touch-action:manipulation}
+.b.fort{background:#e8e8e8;color:#1c1c1c;border-color:#e8e8e8;font-weight:600}
+#panneau{width:310px;overflow-y:auto;padding:6px 16px 24px;background:var(--fond);-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+#panneau h2{font-size:16px;margin:20px 0 6px}
+#panneau h2:first-of-type{margin-top:8px}
+.l{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+.l>span:first-child{flex:1}
+.l input[type=range]{width:120px;accent-color:#d0d0d0;height:32px;touch-action:pan-y}
+.l output{width:48px;text-align:right;font-variant-numeric:tabular-nums}
+.l select,.l input[type=number]{height:38px;border:1px solid var(--bord);border-radius:7px;background:#1f1f1f;color:var(--texte);font-size:16px;padding:0 8px}
+.l input[type=number]{width:84px;text-align:right}
+.l input[type=checkbox]{width:24px;height:24px;accent-color:#e0e0e0}
+.l input[type=color]{width:52px;height:34px;border:1px solid var(--bord);border-radius:7px;padding:2px;background:none}
+.l.non{opacity:.45}
+.aide{color:var(--doux);font-size:13.5px;margin:6px 0}
+#panneau .b{width:100%;margin:5px 0}
+#fermer{display:none}
+#vide{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+#vide p{margin:0;max-width:34ch}
+#message{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 28px);
+  background:rgba(0,0,0,.82);padding:9px 14px;border-radius:8px;pointer-events:none;text-align:center}
+#outils{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;
+  background:rgba(38,38,38,.94);padding:6px 6px 6px 14px;border-radius:12px;max-width:calc(100% - 16px)}
+#outils span{font-size:14px;white-space:nowrap}
+#outils .b{padding:0 10px;white-space:nowrap}
+#rendre{position:absolute;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));width:48px;height:48px;border-radius:24px;
+  border:1px solid rgba(255,255,255,.35);background:rgba(30,30,30,.55);color:#fff;font-size:22px;line-height:1}
+#calib{position:fixed;inset:0;z-index:5;background:var(--fond);display:flex;flex-direction:column;align-items:center;gap:12px;
+  padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));text-align:center;overflow:hidden}
+#calib p{margin:0;max-width:44ch}
+#carte{flex:1 1 0;min-height:0;border:2px solid #fff;border-top:0;border-bottom:0;background:#555}
+#calib input{width:min(420px,100%);height:40px;accent-color:#e0e0e0;flex:none}
+@media (max-width:799px) and (orientation:portrait){
+  #milieu{flex-direction:column}
+  #panneau{width:auto;height:min(52%,430px);flex:none;
+    border-top:1px solid var(--bord);border-radius:14px 14px 0 0;padding-top:0}
+  #fermer{display:flex;position:sticky;top:0;z-index:1;justify-content:flex-end;background:var(--fond);padding:6px 0}
+  #panneau #fermer .b{width:auto;margin:0}
+}
+</style>
+</head>
+<body>
+<div id="milieu">
+  <main id="scene">
+    <canvas id="c" aria-label="Photo modèle"></canvas>
+    <div id="vide">
+      <button class="b fort" id="ouvrir2">Choisir une photo</button>
+      <p class="aide">Vos photos restent sur cet appareil.</p>
+      <button class="b" id="installer" hidden>Installer l'application</button>
+      <p class="aide" id="aideInstall" hidden></p>
+    </div>
+    <div id="message" role="status" hidden></div>
+    <div id="outils" hidden><span id="consigne"></span>
+      <button class="b" id="annuler">Annuler</button><button class="b" id="effacer">Tout effacer</button></div>
+    <button id="rendre" aria-label="Afficher les boutons" hidden>⋯</button>
+  </main>
+  <aside id="panneau" aria-label="Réglages" hidden><div id="fermer"><button class="b">Fermer</button></div></aside>
+</div>
+<nav id="barre" aria-label="Outils"></nav>
+<div id="calib" hidden>
+  <p>Posez une carte bancaire <b>debout</b> sur l'écran, puis réglez jusqu'à ce que la bande grise ait exactement la largeur de la carte.</p>
+  <div id="carte"></div>
+  <input type="range" id="calibVal" min="25" max="110" step="0.1" aria-label="Largeur de la carte">
+  <button class="b fort" id="calibOk">C'est la bonne largeur</button>
+</div>
+<input type="file" id="fichier" accept="image/*" hidden>
+<script type="module" src="app.js"></script>
+</body>
+</html>
