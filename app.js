@@ -1,5 +1,7 @@
 // PhotoModèle pour iPad, tablettes et téléphones. Developed by Lassaad Turki
 import {visages, corps, enCache, telecharger, APK, FICHIERS_VISAGE, FICHIERS_CORPS} from './analyse.js';
+import {T, LANGUES, definir, langueSysteme} from './langues.js';
+const nomme = T;                                   // T désigne aussi le tiers du visage plus bas
 
 const $ = i => document.getElementById(i);
 const cv = $('c'), g = cv.getContext('2d');
@@ -17,7 +19,16 @@ const DEFAUTS = {format: 'A4', orientation: 'auto', marge: 1, papier: 21, unite:
   corps: false, sujet: 'auto', c_points: true, c_os: true, c_axes: true, c_croix: true,
   c_angles: true, c_noms: false, op_corps: 100, couleur_corps: '#ffd60a'};
 let o = {...DEFAUTS};
-try { o = {...DEFAUTS, ...JSON.parse(localStorage.getItem('photomodele') || '{}')}; } catch { /* rien */ }
+try {
+  const s = JSON.parse(localStorage.getItem('photomodele') || '{}');
+  // les anciennes versions n'existaient qu'en français : on ne change pas leur langue
+  o = {...DEFAUTS, langue: Object.keys(s).length ? 'fr' : langueSysteme(), ...s};
+} catch { o.langue = langueSysteme(); }
+definir(o.langue);
+document.documentElement.lang = o.langue;
+document.documentElement.dir = o.langue === 'ar' ? 'rtl' : 'ltr';
+document.querySelectorAll('[data-t]').forEach(e => { e.textContent = T(e.textContent); });
+document.querySelectorAll('[aria-label]').forEach(e => e.setAttribute('aria-label', T(e.getAttribute('aria-label'))));
 function garder() {
   try { localStorage.setItem('photomodele', JSON.stringify(o)); } catch { /* rien */ }
 }
@@ -54,9 +65,10 @@ function page() {
 const pxCm = () => image.width * E / largeur();
 const caseCm = () => o.grille_mode === 'taille' ? o.case_cm : largeur() / o.colonnes;
 const bord = () => o.regles ? REGLE : 0;
-const fr = (v, d) => v.toFixed(d).replace('.', ',');
-const nombre = (cm, unite = true) => o.unite === 'mm' ? fr(cm * 10, 0) + (unite ? ' mm' : '')
-  : fr(cm, 1) + (unite ? ' cm' : '');
+const fr = (v, d) => o.langue === 'fr' ? v.toFixed(d).replace('.', ',') : v.toFixed(d);
+const iso = t => o.langue === 'ar' ? '\u2066' + t + '\u2069' : t;   // chiffres lisibles dans un texte arabe
+const nombre = (cm, unite = true) => iso(o.unite === 'mm' ? fr(cm * 10, 0) + (unite ? ' mm' : '')
+  : fr(cm, 1) + (unite ? ' cm' : ''));
 
 // ---------------------------------------------------------------- zoom
 function echelleAjustee() {
@@ -133,7 +145,7 @@ async function charger(blob, retour = false) {
     x.drawImage(im, 0, 0, c.width, c.height);
     image = c;
   } catch {
-    dire('Cette photo ne peut pas être ouverte. Essayez en JPG ou PNG.', 5000);
+    dire(T('Cette photo ne peut pas être ouverte. Essayez en JPG ou PNG.'), 5000);
     return false;
   } finally { URL.revokeObjectURL(u); }
   couleur = niveaux(image);
@@ -181,7 +193,7 @@ async function analyser() {
   if (!q) return;
   occupe = true;
   const c = cle(q), pret = await enCache(q === 'visage' ? FICHIERS_VISAGE : [...FICHIERS_VISAGE.slice(0, 3), ...FICHIERS_CORPS]);
-  dire(pret ? 'Analyse en cours…' : 'Premier usage : téléchargement du modèle, une seule fois…');
+  dire(T(pret ? 'Analyse en cours…' : 'Premier usage : téléchargement du modèle, une seule fois…'));
   await new Promise(r => setTimeout(r, 40));       // laisse le message s'afficher
   let res = [], err = '';
   try {
@@ -191,8 +203,8 @@ async function analyser() {
     res = q === 'visage' ? await visages(src) : await corps(src, o.sujet);
   } catch (e) {
     console.error(e);
-    err = navigator.onLine ? 'Analyse impossible : ' + (e.message || e)
-      : 'Le modèle n\'est pas encore téléchargé. Connectez-vous une fois à Internet.';
+    err = navigator.onLine ? T('Analyse impossible : {}', e.message || e)
+      : T('Le modèle n\'est pas encore téléchargé. Connectez-vous une fois à Internet.');
   }
   occupe = false;
   if (c === cle(q)) {
@@ -200,8 +212,8 @@ async function analyser() {
     pannes[q] = err;
     if (q === 'visage') lesVisages = res; else lesCorps = res;
     if (err) dire(err, 8000);
-    else if (!res.length && o[q]) dire(q === 'visage' ? 'Aucun visage détecté'
-      : 'Aucun corps détecté : essayez une photo plus large ou changez « Sujet »', 5000);
+    else if (!res.length && o[q]) dire(T(q === 'visage' ? 'Aucun visage détecté'
+      : 'Aucun corps détecté : essayez une photo plus large ou changez « Sujet »'), 5000);
     else dire('');
   } else dire('');
   dessiner();
@@ -249,6 +261,7 @@ function trait(pts, coul, ep, tirets) {
   g.setLineDash([]);
 }
 function texte(x, y, t, coul, gauche) {
+  g.direction = /[\u0600-\u06ff]/.test(t) ? 'rtl' : 'ltr';
   g.font = '600 12px system-ui,-apple-system,Roboto,sans-serif';
   const l = g.measureText(t).width + 8, a = gauche ? x : x - l / 2;
   g.fillStyle = 'rgba(0,0,0,.68)';
@@ -258,6 +271,7 @@ function texte(x, y, t, coul, gauche) {
   g.fillStyle = coul;
   g.textAlign = 'left'; g.textBaseline = 'middle';
   g.fillText(t, a + 4, y + .5);
+  g.direction = 'ltr';
 }
 function lettre(n) {
   let s = '';
@@ -308,7 +322,7 @@ function regles(F) {
       const t = gros ? 11 : moitie && i % moitie === 0 ? 8 : 4;
       hz ? (g.moveTo(x, L - t), g.lineTo(x, L)) : (g.moveTo(L - t, x), g.lineTo(L, x));
       if (gros) {
-        const s = fr(i * fin * (o.unite === 'mm' ? 10 : 1), 1).replace(',0', '');
+        const s = fr(i * fin * (o.unite === 'mm' ? 10 : 1), 1).replace(/[.,]0$/, '');
         if (hz) g.fillText(s, x + 3, 7);
         else { g.save(); g.translate(7, x - 3); g.rotate(-Math.PI / 2); g.fillText(s, 0, 0); g.restore(); }
       }
@@ -518,7 +532,7 @@ function unPlans(C, v) {
       ['Nez', L.nez, 1.1], ['Bouche 1/3', L.nez + (bas - L.nez) / 3, 1.1], ['Menton', bas, 1.6]]) {
       const A = dec(L.point(X[0], h, prof)), B = dec(L.point(X[5], h, prof)), D = A[0] > B[0] ? A : B;
       ligne([A, B], ep);
-      if (R > 70) texte(D[0] + 5, D[1], nom, col, true);
+      if (R > 70) texte(D[0] + 5, D[1], nomme(nom), col, true);
     }
     [...X, mil].forEach((a, i) => {
       const plein = i === 0 || i > 4;
@@ -585,7 +599,7 @@ function unLoomis(C, v) {
     for (const [nom, y, d] of [['Cheveux', T, .72], ['Sourcils', 0, 1], ['Nez', L.nez, .86], ['Menton', -2 * T, .42]]) {
       const q = L.horizontale(y, plan * d);
       ligne(q, 1.6);
-      if (R > 70) { const b = dec(q.reduce((m, x) => x[0] > m[0] ? x : m)); texte(b[0] + 5, b[1], nom, col, true); }
+      if (R > 70) { const b = dec(q.reduce((m, x) => x[0] > m[0] ? x : m)); texte(b[0] + 5, b[1], nomme(nom), col, true); }
     }
     ligne(L.horizontale(L.yeux, plan * .8), 1, true);
     ligne(L.horizontale(L.bouche, plan * .45), 1, true);
@@ -636,30 +650,30 @@ function unCorps(C, {genre, pts}) {
   };
   const incl = (a, b) => {
     const d = b[0] >= a[0] ? sub(b, a) : sub(a, b);
-    return fr(Math.abs(Math.atan2(d[1], d[0]) * 180 / Math.PI), 0) + '°';
+    return iso(fr(Math.abs(Math.atan2(d[1], d[0]) * 180 / Math.PI), 0) + '°');
   };
   if (o.c_os) for (const [a, b] of OS[genre]) if (P[a] && P[b]) ligne(P[a], P[b], 2.4, pts[a][2] && pts[b][2] ? null : [3, 5]);
   if (o.c_axes) {
     if (genre === 'humain') {
-      for (const [a, b, t] of [['épaule g', 'épaule d', 'Épaules '], ['hanche g', 'hanche d', 'Hanches ']]) {
+      for (const [a, b, t] of [['épaule g', 'épaule d', 'Épaules {}'], ['hanche g', 'hanche d', 'Hanches {}']]) {
         if (!P[a] || !P[b]) continue;
         droite(P[a], P[b]);
         const q = P[a][0] > P[b][0] ? P[a] : P[b];
-        if (details) ecrire(q[0] + taille * .09, q[1], t + incl(P[a], P[b]));
+        if (details) ecrire(q[0] + taille * .09, q[1], T(t, incl(P[a], P[b])));
       }
       if (P.cou && P.bassin) {                     // aplomb : verticale du cou ; rejet : écart du bassin
         const c = P.cou, b = P.bassin, bas = Math.max(...ys) + taille * .03;
         ligne(c, [c[0], bas], 1.3, [9, 4, 2, 4]);
         ligne([c[0], b[1]], b, 3.2);
         if (details) {
-          ecrire(c[0] + 6, b[1] + 14, 'Rejet ' + nombre(Math.abs(b[0] - c[0]) / pxCm()));
-          ecrire(c[0] + 6, bas, 'Aplomb');
+          ecrire(c[0] + 6, b[1] + 14, T('Rejet {}', nombre(Math.abs(b[0] - c[0]) / pxCm())));
+          ecrire(c[0] + 6, bas, T('Aplomb'));
         }
       }
     } else {
       for (const [a, b] of [['encolure', 'queue'], ['nez', 'encolure']]) if (P[a] && P[b]) droite(P[a], P[b]);
       if (details && P.encolure && P.queue)
-        ecrire((P.encolure[0] + P.queue[0]) / 2, (P.encolure[1] + P.queue[1]) / 2 - 14, 'Dos ' + incl(P.encolure, P.queue));
+        ecrire((P.encolure[0] + P.queue[0]) / 2, (P.encolure[1] + P.queue[1]) / 2 - 14, T('Dos {}', incl(P.encolure, P.queue)));
     }
   }
   if (o.c_croix) {
@@ -682,7 +696,7 @@ function unCorps(C, {genre, pts}) {
     const u = sub(A, B), v = sub(D, B);
     ecrire(B[0] + 9, B[1], fr(Math.abs(Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * 180 / Math.PI), 0) + '°');
   }
-  if (o.c_noms && details) for (const n of noms) ecrire(P[n][0] + 9, P[n][1] + 12, n);
+  if (o.c_noms && details) for (const n of noms) ecrire(P[n][0] + 9, P[n][1] + 12, T(n));
 }
 
 // ---------------------------------------------------------------- gestes
@@ -781,7 +795,7 @@ const ICONES = {
 const boutons = {};
 function bouton(id, nom, fn, bascule) {
   const b = document.createElement('button');
-  b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[id]}</svg><span>${nom}</span>`;
+  b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[id]}</svg><span>${T(nom).replace('&', '&amp;')}</span>`;
   b.onclick = fn;
   if (bascule !== undefined) b.setAttribute('aria-pressed', !!bascule);
   $('barre').append(b);
@@ -803,7 +817,7 @@ bouton('ouvrir', 'Ouvrir', ouvrir);
 bouton('grille', 'Grille', () => basculer('grille'), o.grille);
 bouton('visage', 'Visage', () => basculer('visage'), o.visage);
 bouton('corps', 'Corps', () => basculer('corps'), o.corps);
-bouton('gris', 'N&amp;B', () => basculer('gris'), o.gris);
+bouton('gris', 'N&B', () => basculer('gris'), o.gris);
 bouton('mesurer', 'Mesurer', () => {
   outil = !outil; debut = vise = null;
   presse('mesurer', outil); majOutil(); dessiner();
@@ -812,7 +826,7 @@ bouton('reglages', 'Réglages', () => panneau($('panneau').hidden), false);
 bouton('verrou', 'Verrouiller', () => {
   verrou = !verrou; doigts.clear();
   presse('verrou', verrou);
-  dire(verrou ? 'Photo verrouillée : votre main ne la déplacera pas' : '', 2500);
+  dire(verrou ? T('Photo verrouillée : votre main ne la déplacera pas') : '', 2500);
 }, false);
 bouton('masquer', 'Masquer', () => plein(true));
 bouton('ajuster', 'Ajuster', ajuster);
@@ -827,7 +841,7 @@ function plein(v) {
 }
 function majOutil() {
   $('outils').hidden = !outil || !image;
-  $('consigne').textContent = debut ? 'Second point' : 'Premier point';
+  $('consigne').textContent = T(debut ? 'Second point' : 'Premier point');
   $('annuler').disabled = $('effacer').disabled = !debut && !mesures.length;
 }
 $('rendre').onclick = () => plein(false);
@@ -844,12 +858,12 @@ document.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTra
 const suivis = [];
 function regler(c, v) { o[c] = v; garder(); majAide(); dessiner(); }
 function reglerFeuille(c, v) { regler(c, v); ajuster(); }
-function titre(t) { const h = document.createElement('h2'); h.textContent = t; $('panneau').append(h); }
+function titre(t) { const h = document.createElement('h2'); h.textContent = T(t); $('panneau').append(h); }
 function ligne(t, ...el) {
   const l = document.createElement('label');
   l.className = 'l';
   const s = document.createElement('span');
-  s.textContent = t;
+  s.textContent = T(t);
   l.append(s, ...el);
   $('panneau').append(l);
   return l;
@@ -858,8 +872,8 @@ function entree(type, attrs) { return Object.assign(document.createElement('inpu
 function curseur(t, c, min, max, suf = '') {
   const i = entree('range', {min, max}), s = document.createElement('output');
   i.value = o[c];
-  s.textContent = o[c] + suf;
-  i.oninput = () => { s.textContent = i.value + suf; regler(c, +i.value); };
+  s.textContent = iso(o[c] + suf);
+  i.oninput = () => { s.textContent = iso(i.value + suf); regler(c, +i.value); };
   return ligne(t, i, s);
 }
 function cm(t, c, min, max, fn) {
@@ -870,11 +884,11 @@ function cm(t, c, min, max, fn) {
     if (v >= 0) fn(c, Math.max(min, Math.min(max, v)));
     i.value = o[c];
   };
-  return ligne(t + ' (cm)', i);
+  return ligne(T(t) + ' (cm)', i);
 }
 function choix(t, c, vals, fn) {
   const s = document.createElement('select');
-  for (const [v, n] of vals) s.append(new Option(n, v));
+  for (const [v, n] of vals) s.append(new Option(T(n), v));
   s.value = o[c];
   s.onchange = () => fn(c, s.value);
   return ligne(t, s);
@@ -891,7 +905,7 @@ function teinte(t, c) {
 }
 function action(t, fn) {
   const b = document.createElement('button');
-  b.className = 'b'; b.textContent = t; b.onclick = fn;
+  b.className = 'b'; b.textContent = T(t); b.onclick = fn;
   $('panneau').append(b);
   return b;
 }
@@ -941,26 +955,27 @@ for (const [t, c] of [['Articulations', 'c_points'], ['Squelette', 'c_os'], ['Ax
 curseur('Opacité', 'op_corps', 10, 100, ' %');
 teinte('Couleur', 'couleur_corps');
 titre('Appareil');
+choix('Langue', 'langue', LANGUES, async (c, v) => { regler(c, v); await base('mesures', mesures); location.reload(); });
 cocher('Garder l\'écran allumé', 'eveil', (c, v) => { regler(c, v); eveiller(); });
 const horsLigne = action('Tout télécharger pour l\'usage hors ligne', async () => {
   horsLigne.disabled = true;
   try {
-    await telecharger(TOUT, (n, t) => { horsLigne.textContent = `Téléchargement ${n} / ${t}…`; });
+    await telecharger(TOUT, (n, t) => { horsLigne.textContent = T('Téléchargement {} / {}…', n, t); });
     await navigator.storage?.persist?.();
-    horsLigne.textContent = 'Prêt pour l\'usage hors ligne';
+    horsLigne.textContent = T('Prêt pour l\'usage hors ligne');
   } catch {
-    horsLigne.textContent = 'Échec : vérifiez la connexion et réessayez';
+    horsLigne.textContent = T('Échec : vérifiez la connexion et réessayez');
     horsLigne.disabled = false;
   }
 });
 const TOUT = [...FICHIERS_VISAGE, ...FICHIERS_CORPS];
 if (APK) horsLigne.hidden = true;
-enCache(TOUT).then(v => { if (v) { horsLigne.textContent = 'Prêt pour l\'usage hors ligne'; horsLigne.disabled = true; } });
+enCache(TOUT).then(v => { if (v) { horsLigne.textContent = T('Prêt pour l\'usage hors ligne'); horsLigne.disabled = true; } });
 if (window.AndroidPM?.licence) {
   titre('Licence');
   const l = JSON.parse(AndroidPM.licence());
-  aide(l.mode === 'trial' ? `Version d'essai : ${l.jours} jour${l.jours > 1 ? 's' : ''} restant${l.jours > 1 ? 's' : ''}.`
-    : 'Licence activée' + (l.proprietaire ? ` pour ${l.proprietaire}.` : '.'));
+  aide(l.mode === 'trial' ? T('Version d\'essai, jours restants : {}', l.jours)
+    : T('Licence activée') + (l.proprietaire ? ` (${iso(l.proprietaire)})` : ''));
   action(l.mode === 'trial' ? 'Acheter ou saisir une clé…' : 'Gérer la licence…', () => AndroidPM.pageLicence());
 }
 aide('Developed by Lassaad Turki');
@@ -969,9 +984,10 @@ function majAide() {
   suivis.forEach(f => f());
   if (!image) { tracer.textContent = ''; return; }
   const lc = largeur(), hc = lc * image.height / image.width, c = caseCm(), f = feuille();
-  tracer.textContent = `À tracer : cases de ${o.unite === 'mm' ? fr(c * 10, 1) + ' mm' : fr(c, 2) + ' cm'}, photo de ` +
-    `${nombre(lc, false)} × ${nombre(hc)}` +
-    (f ? `, à ${nombre((f[0] - lc) / 2)} du bord gauche et ${nombre((f[1] - hc) / 2)} du haut.` : '.');
+  tracer.textContent = T('À tracer : cases de {}, photo de {}', iso(o.unite === 'mm' ? fr(c * 10, 1) + ' mm' : fr(c, 2) + ' cm'),
+    iso(nombre(lc, false) + ' × ' + nombre(hc)));
+  if (f) tracer.textContent = T('{}, à {} du bord gauche et {} du haut', tracer.textContent, nombre((f[0] - lc) / 2), nombre((f[1] - hc) / 2));
+  tracer.textContent += '.';
 }
 $('calibVal').oninput = () => { $('carte').style.width = $('calibVal').value * 5.398 + 'px'; };
 $('calibOk').onclick = () => { regler('pxcm', +$('calibVal').value); $('calib').hidden = true; if (image) zoomer(o.pxcm / pxCm()); };
@@ -995,8 +1011,8 @@ if (!installe && !APK) {
   $('installer').onclick = async () => { await invite?.prompt(); $('installer').hidden = true; };
   addEventListener('appinstalled', () => { $('installer').hidden = true; $('aideInstall').hidden = true; });
   $('aideInstall').hidden = false;
-  $('aideInstall').textContent = IOS ? 'Pour installer : dans Safari, touchez Partager, puis « Sur l\'écran d\'accueil ».'
-    : 'Pour installer : menu ⋮ du navigateur, puis « Installer l\'application ».';
+  $('aideInstall').textContent = T(IOS ? 'Pour installer : dans Safari, touchez Partager, puis « Sur l\'écran d\'accueil ».'
+    : 'Pour installer : menu ⋮ du navigateur, puis « Installer l\'application ».');
 }
 new ResizeObserver(() => {
   const r = $('scene').getBoundingClientRect(), d = Math.min(3, window.devicePixelRatio || 1);

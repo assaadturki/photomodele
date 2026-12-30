@@ -1,6 +1,6 @@
 // PhotoModèle : fonctionnement hors ligne
-const APP = 'photomodele-app-2', LOURD = 'photomodele-modeles-1';
-const BASE = ['./', 'index.html', 'app.js', 'analyse.js', 'manifest.webmanifest',
+const APP = 'photomodele-app-3', LOURD = 'photomodele-modeles-1';
+const BASE = ['./', 'index.html', 'app.js', 'analyse.js', 'langues.js', 'manifest.webmanifest',
               'icones/180.png', 'icones/192.png', 'icones/512.png'];
 
 self.addEventListener('install', e => {
