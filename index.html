@@ -58,6 +58,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   background:rgba(38,38,38,.94);padding:6px;padding-inline-start:14px;border-radius:12px;max-width:calc(100% - 16px)}
 #outils span{font-size:14px;white-space:nowrap}
 #outils .b{padding:0 10px;white-space:nowrap}
+#outils select{height:44px;border:1px solid var(--bord);border-radius:8px;background:#1f1f1f;color:var(--texte);font-size:16px;padding:0 6px;min-width:0}
+#outils input{width:44px;height:44px;flex:none;border:1px solid var(--bord);border-radius:8px;background:none;padding:3px}
 #rendre{position:absolute;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));width:48px;height:48px;border-radius:24px;
   border:1px solid rgba(255,255,255,.35);background:rgba(30,30,30,.55);color:#fff;font-size:22px;line-height:1}
 #calib{position:fixed;inset:0;z-index:5;background:var(--fond);display:flex;flex-direction:column;align-items:center;gap:12px;
@@ -86,6 +88,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
     </div>
     <div id="message" role="status" hidden></div>
     <div id="outils" hidden><span id="consigne"></span>
+      <select id="forme" aria-label="Forme" hidden></select><input type="color" id="encre" aria-label="Couleur" hidden>
       <button class="b" id="annuler" data-t>Annuler</button><button class="b" id="effacer" data-t>Tout effacer</button></div>
     <button id="rendre" aria-label="Afficher les boutons" hidden>⋯</button>
   </main>

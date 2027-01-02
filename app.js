@@ -10,14 +10,15 @@ const IOS = IPAD || /iPhone|iPod/.test(navigator.userAgent);
 const REGLE = 24;
 
 // ---------------------------------------------------------------- réglages
-const DEFAUTS = {format: 'A4', orientation: 'auto', marge: 1, papier: 21, unite: 'cm', regles: true,
+const DEFAUTS = {format: 'A4', orientation: 'auto', marge: 1, papier: 21, toile_l: 100, toile_h: 70, unite: 'cm', regles: true,
   pxcm: IPAD ? 52 : IOS ? 60.5 : 63, eveil: true,
   grille: true, grille_mode: 'nombre', colonnes: 8, case_cm: 2, epaisseur: 1, opacite: 80,
   couleur_grille: '#ff3b30', numeros: true, gris: false,
   visage: false, modele: 'detaille', points: true, contours: true, axes: true,
   l_boule: true, l_tiers: true, l_machoire: true, p_faces: true, p_canon: true, p_crane: true, p_ombre: false, op_visage: 100, couleur_visage: '#35e0c8',
   corps: false, sujet: 'auto', c_points: true, c_os: true, c_axes: true, c_croix: true,
-  c_angles: true, c_noms: false, op_corps: 100, couleur_corps: '#ffd60a'};
+  c_angles: true, c_noms: false, op_corps: 100, couleur_corps: '#ffd60a',
+  bords: true, dessin: true, forme: 'libre', couleur_dessin: '#4da3ff', ep_dessin: 2, op_dessin: 100, reprise: false};
 let o = {...DEFAUTS};
 try {
   const s = JSON.parse(localStorage.getItem('photomodele') || '{}');
@@ -39,6 +40,9 @@ let E = 1, ox = 0, oy = 0, ajuste = true;          // échelle et origine à l'�
 let W = 0, H = 0;
 let lesVisages = [], lesCorps = [], jeton = 0;
 let outil = false, mesures = [], debut = null, vise = null, verrou = false;
+let crayon = false, formes = [], trace = null;     // repères dessinés : {t, p: [points], c: couleur, e: épaisseur}
+let position = null, avant = null;                 // point dont on montre la distance aux bords
+let histo = [], fichierPhoto = null, cleNotes = null, signature = null;
 let demande = false;
 const dessiner = () => {
   if (!demande) { demande = true; requestAnimationFrame(() => { demande = false; peindre(); }); }
@@ -47,6 +51,7 @@ const dessiner = () => {
 // ---------------------------------------------------------------- feuille et mesures
 const FORMATS = {A4: [21, 29.7], A3: [29.7, 42]};
 function feuille() {
+  if (o.format === 'toile' && image) return [o.toile_l, o.toile_h];
   const t = FORMATS[o.format];
   if (!t || !image) return null;
   const paysage = o.orientation === 'paysage' || (o.orientation === 'auto' && image.width > image.height);
@@ -54,7 +59,8 @@ function feuille() {
 }
 function largeur() {
   const t = feuille();
-  return t ? Math.min(t[0] - 2 * o.marge, (t[1] - 2 * o.marge) * image.width / image.height) : o.papier;
+  const m = o.format === 'toile' ? 0 : 2 * o.marge;
+  return t ? Math.min(t[0] - m, (t[1] - m) * image.width / image.height) : o.papier;
 }
 function page() {
   const w = image.width, h = image.height, t = feuille();
@@ -68,7 +74,7 @@ const bord = () => o.regles ? REGLE : 0;
 const fr = (v, d) => o.langue === 'fr' ? v.toFixed(d).replace('.', ',') : v.toFixed(d);
 const iso = t => o.langue === 'ar' ? '\u2066' + t + '\u2069' : t;   // chiffres lisibles dans un texte arabe
 const nombre = (cm, unite = true) => iso(o.unite === 'mm' ? fr(cm * 10, 0) + (unite ? ' mm' : '')
-  : fr(cm, 1) + (unite ? ' cm' : ''));
+  : o.unite === 'm' ? fr(cm / 100, 2) + (unite ? ' m' : '') : fr(cm, 1) + (unite ? ' cm' : ''));
 
 // ---------------------------------------------------------------- zoom
 function echelleAjustee() {
@@ -133,9 +139,16 @@ function enGris(c) {
   }
   return d;
 }
+let chargement = 0;
 async function charger(blob, retour = false) {
-  const u = URL.createObjectURL(blob), im = new Image();
+  const n = ++chargement;
+  let u = '', donnees, empreinte = null, prete;
+  const im = new Image();
   try {
+    donnees = await blob.arrayBuffer();
+    empreinte = await sha(donnees);
+    blob = new Blob([donnees], {type: blob.type});
+    u = URL.createObjectURL(blob);
     im.src = u;
     await im.decode();
     const k = Math.min(1, 3600 / Math.max(im.naturalWidth, im.naturalHeight));
@@ -143,24 +156,90 @@ async function charger(blob, retour = false) {
     x.fillStyle = '#fff';
     x.fillRect(0, 0, c.width, c.height);
     x.drawImage(im, 0, 0, c.width, c.height);
-    image = c;
+    prete = c;
   } catch {
     dire(T('Cette photo ne peut pas être ouverte. Essayez en JPG ou PNG.'), 5000);
     return false;
   } finally { URL.revokeObjectURL(u); }
-  couleur = niveaux(image);
+  const versions = niveaux(prete), sig = vignette(versions.at(-1));
+  const notes = await lireNotes(empreinte, sig, prete.width / prete.height);
+  if (n !== chargement) return false;              // une autre photo a été choisie entre-temps
+  image = prete;
+  couleur = versions;
+  fichierPhoto = blob;
+  signature = sig;
+  cleNotes = notes?.cle || (empreinte ? 'n:' + empreinte : null);
   gris = null;
   jeton++;
   fait.visage = fait.corps = null;
   lesVisages = []; lesCorps = [];
-  mesures = []; debut = vise = null;
+  mesures = []; formes = []; histo = [];
+  debut = vise = trace = position = avant = null;
+  if (notes) reprendre(notes);
   $('vide').hidden = true;
-  if (!retour) { base('photo', blob); base('mesures', []); }
+  if (!retour && o.reprise) base('photo', blob);
   majAide(); majOutil(); ajuster(); eveiller(); analyser();
   return true;
 }
 
-// dernière photo gardée sur l'appareil : iOS ferme souvent les applications en arrière-plan
+// ---------------------------------------------------------------- notes de chaque photo
+// Seuls les repères, les mesures et la feuille sont gardés, jamais la photo.
+const FEUILLE = ['format', 'orientation', 'marge', 'papier', 'toile_l', 'toile_h'];
+async function sha(donnees) {
+  try {
+    return [...new Uint8Array(await crypto.subtle.digest('SHA-256', donnees))].map(b => b.toString(16).padStart(2, '0')).join('');
+  } catch { return null; }
+}
+/** Miniature 24 × 24 : reconnaît la photo si le téléphone l'a réencodée. */
+function vignette(c) {
+  const [, x] = toile(24, 24);
+  x.drawImage(c, 0, 0, 24, 24);
+  return [...x.getImageData(0, 0, 24, 24).data].filter((_, i) => i % 4 !== 3);
+}
+async function lireNotes(empreinte, sig, forme) {
+  const cle = 'n:' + empreinte, d = empreinte && await base(cle);
+  if (d) return {...d, cle};
+  let mieux = null, ecart = .8;
+  for (const [k, v] of await toutes()) {
+    if (!String(k).startsWith('n:') || v?.sig?.length !== sig.length || Math.abs(v.forme / forme - 1) > .003) continue;
+    const e = sig.reduce((s, a, i) => s + Math.abs(a - v.sig[i]), 0) / sig.length;
+    if (e < ecart) { ecart = e; mieux = {...v, cle: k}; }
+  }
+  return mieux;
+}
+function reprendre(d) {
+  const w = image.width, pts = l => l.map(q => [q[0] * w, q[1] * w]);
+  try {
+    const [m, f, p] = [d.mesures.map(pts), d.formes.map(x => ({...x, p: pts(x.p)})), d.position ? pts([d.position])[0] : null];
+    mesures = m; formes = f; position = p;
+  } catch { return; }
+  for (const c of FEUILLE) if (d.feuille?.[c] !== undefined) { o[c] = d.feuille[c]; if (champs[c]) champs[c].value = o[c]; }
+  majDims();
+  garder();
+}
+function garderNotes() {
+  if (!image || !cleNotes) return;
+  const w = image.width, pts = l => l.map(q => [+(q[0] / w).toFixed(6), +(q[1] / w).toFixed(6)]);
+  base(cleNotes, mesures.length || formes.length || position ? {
+    sig: signature, forme: image.width / image.height, mesures: mesures.map(pts), formes: formes.map(x => ({...x, p: pts(x.p)})),
+    position: position && pts([position])[0], feuille: Object.fromEntries(FEUILLE.map(c => [c, o[c]]))} : null);
+}
+function noter() { histo = [...histo.slice(-99), [mesures.slice(), formes.slice()]]; }
+function toutes() {
+  return new Promise(ok => {
+    try {
+      const r = indexedDB.open('photomodele', 1), l = [];
+      r.onupgradeneeded = () => r.result.createObjectStore('s');
+      r.onerror = () => ok(l);
+      r.onsuccess = () => {
+        const q = r.result.transaction('s').objectStore('s').openCursor(IDBKeyRange.bound('n:', 'n;'));
+        q.onsuccess = () => { if (q.result) { l.push([q.result.key, q.result.value]); q.result.continue(); } else { ok(l); r.result.close(); } };
+        q.onerror = () => { ok(l); r.result.close(); };
+      };
+    } catch { ok([]); }
+  });
+}
+/** Lit une valeur, l'écrit, ou la supprime si elle vaut null. */
 function base(cle, valeur) {
   return new Promise(ok => {
     try {
@@ -169,7 +248,7 @@ function base(cle, valeur) {
       r.onerror = () => ok();
       r.onsuccess = () => {
         const t = r.result.transaction('s', valeur === undefined ? 'readonly' : 'readwrite').objectStore('s');
-        const q = valeur === undefined ? t.get(cle) : t.put(valeur, cle);
+        const q = valeur === undefined ? t.get(cle) : valeur === null ? t.delete(cle) : t.put(valeur, cle);
         q.onsuccess = () => { ok(q.result); r.result.close(); };
         q.onerror = () => { ok(); r.result.close(); };
       };
@@ -238,10 +317,14 @@ function peindre() {
     lesVisages.forEach(v => o.modele === 'loomis' ? unLoomis(C, v) : o.modele === 'plans' ? unPlans(C, v) : unVisage(C, v));
   }
   g.globalAlpha = 1;
+  if (o.dessin) { g.globalAlpha = o.op_dessin / 100; formes.forEach(uneForme); g.globalAlpha = 1; }
+  if (trace) uneForme(trace);
   mesures.forEach(m => uneMesure(...m));
+  if (position && o.bords) unePosition(F);
   if (debut) uneMesure(debut, vise && vise.type === 'point' ? vise.p : debut);
   if (o.regles) regles(F);
-  if (vise) loupe(d);
+  if (vise) loupe(d, vise.p);
+  else if (trace && trace.t !== 'libre') loupe(d, trace.p.at(-1));
 }
 function photo(C, d) {
   if (o.gris && !gris) gris = niveaux(enGris(image));
@@ -250,7 +333,10 @@ function photo(C, d) {
   for (const x of N) if (x.width >= C.w * d) n = x;
   g.imageSmoothingEnabled = E < 8;
   g.imageSmoothingQuality = 'high';
-  g.drawImage(n, C.x, C.y, C.w, C.h);
+  // seulement la partie visible : une fresque peut être immense
+  const k = n.width / C.w, x0 = Math.max(C.x, -60), y0 = Math.max(C.y, -60);
+  const w = Math.min(C.x + C.w, W + 60) - x0, h = Math.min(C.y + C.h, H + 60) - y0;
+  if (w > 0 && h > 0) g.drawImage(n, (x0 - C.x) * k, (y0 - C.y) * k, w * k, h * k, x0, y0, w, h);
 }
 function trait(pts, coul, ep, tirets) {
   g.beginPath();
@@ -303,8 +389,8 @@ function grille(C) {
   g.globalAlpha = 1;
 }
 function regles(F) {
-  const k = pxCm(), L = REGLE, P = [.1, .5, 1, 2, 5, 10, 20, 50];
-  const pas = P.find(t => t * k >= 38) || 100;
+  const k = pxCm(), L = REGLE, P = [.1, .5, ...[...Array(7).keys()].flatMap(e => [1, 2, 5].map(m => m * 10 ** e))];
+  const pas = P.find(t => t * k >= 38) || P.at(-1);
   const fin = P.find(t => t * k >= 5 && Math.abs(pas / t - Math.round(pas / t)) < 1e-6) || pas;
   const rap = Math.round(pas / fin), moitie = rap % 2 ? 0 : rap / 2;
   g.font = '10.5px system-ui,-apple-system,Roboto,sans-serif';
@@ -322,7 +408,7 @@ function regles(F) {
       const t = gros ? 11 : moitie && i % moitie === 0 ? 8 : 4;
       hz ? (g.moveTo(x, L - t), g.lineTo(x, L)) : (g.moveTo(L - t, x), g.lineTo(L, x));
       if (gros) {
-        const s = fr(i * fin * (o.unite === 'mm' ? 10 : 1), 1).replace(/[.,]0$/, '');
+        const s = fr(i * fin * ({mm: 10, m: .01}[o.unite] || 1), 3).replace(/[.,]?0+$/, '') || '0';
         if (hz) g.fillText(s, x + 3, 7);
         else { g.save(); g.translate(7, x - 3); g.rotate(-Math.PI / 2); g.fillText(s, 0, 0); g.restore(); }
       }
@@ -349,14 +435,71 @@ function uneMesure(p, q) {
   const s = dx >= 0 ? 1 : -1;
   texte((a[0] + b[0]) / 2 - dy / n * 15 * s, (a[1] + b[1]) / 2 + dx / n * 15 * s, nombre(n / pxCm()), '#fff');
 }
+function uneForme(f) {
+  const pts = f.p.map(versEcran), noir = 'rgba(0,0,0,.45)';
+  if (f.t === 'point') {
+    const [x, y] = pts[0], r = 4 + f.e, p = page(), k = E / pxCm();
+    for (const [c, e] of [[noir, f.e + 2], [f.c, f.e]]) {
+      trait([[x - r, y - r], [x + r, y + r]], c, e); trait([[x - r, y + r], [x + r, y - r]], c, e);
+    }
+    texte(x + r + 5, y, `→ ${nombre((f.p[0][0] - p.x) * k, false)}  ↓ ${nombre((f.p[0][1] - p.y) * k)}`, f.c, true);
+  } else if (pts.length > 1) for (const [c, e] of [[noir, f.e + 2], [f.c, f.e]]) {
+    if (f.t !== 'ovale') { trait(pts, c, e); continue; }
+    const [a, b] = pts;
+    g.beginPath();
+    g.ellipse((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.abs(a[0] - b[0]) / 2, Math.abs(a[1] - b[1]) / 2, 0, 0, 7);
+    g.strokeStyle = c; g.lineWidth = e; g.stroke();
+  }
+}
+/** Du point touché aux quatre bords du papier. */
+function unePosition(F) {
+  const [x, y] = versEcran(position), k = pxCm(), L = bord(), jaune = '#ffd60a', s = Math.sign;
+  const B = [[F.x, y], [F.x + F.w, y], [x, F.y], [x, F.y + F.h]];
+  for (const [c, e] of [['rgba(0,0,0,.6)', 3], [jaune, 1.3]]) B.forEach(b => trait([[x, y], [Math.max(-20, Math.min(W + 20, b[0])), Math.max(-20, Math.min(H + 20, b[1]))]], c, e));
+  B.forEach((b, i) => {                            // étiquette au milieu de la partie visible
+    const mx = (x + Math.max(L, Math.min(W, b[0]))) / 2, my = (y + Math.max(L, Math.min(H, b[1]))) / 2;
+    const t = nombre(Math.hypot(b[0] - x, b[1] - y) / k);
+    if (i < 2) texte(x + s(b[0] - x) * Math.max(38, Math.abs(mx - x)), y - 13, t, jaune);
+    else texte(x, y + s(b[1] - y) * Math.max(30, Math.abs(my - y)), t, jaune);
+  });
+  g.beginPath(); g.arc(x, y, 5, 0, 7);
+  g.fillStyle = jaune; g.fill(); g.strokeStyle = 'rgba(0,0,0,.8)'; g.lineWidth = 1.4; g.stroke();
+}
+function pointer(p) {
+  if (!o.bords) return;
+  const q = versPhoto(...p), f = page(), s = position && versEcran(position);
+  avant = position;
+  position = s && Math.hypot(s[0] - p[0], s[1] - p[1]) < 22 ? null
+    : q[0] >= f.x && q[0] <= f.x + f.w && q[1] >= f.y && q[1] <= f.y + f.h ? q : null;
+  garderNotes(); dessiner();
+}
+/** Gomme : enlève le dessin ou la mesure le plus proche. */
+function gommer(p) {
+  const seg = (a, b) => {
+    [a, b] = [versEcran(a), versEcran(b)];
+    const u = [b[0] - a[0], b[1] - a[1]], v = [p[0] - a[0], p[1] - a[1]], n = u[0] ** 2 + u[1] ** 2;
+    const t = n ? Math.max(0, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / n)) : 0;
+    return Math.hypot(v[0] - u[0] * t, v[1] - u[1] * t);
+  };
+  const loin = f => {
+    let l = f.p;
+    if (f.t === 'ovale') {
+      const [a, b] = l;
+      l = Array.from({length: 33}, (_, i) => [(a[0] + b[0]) / 2 + (b[0] - a[0]) / 2 * Math.cos(i * Math.PI / 16), (a[1] + b[1]) / 2 + (b[1] - a[1]) / 2 * Math.sin(i * Math.PI / 16)]);
+    }
+    return l.length < 2 ? seg(l[0], l[0]) : Math.min(...l.slice(1).map((q, i) => seg(l[i], q)));
+  };
+  const l = [...mesures.map((m, i) => [seg(...m), mesures, i]), ...formes.map((f, i) => [loin(f), formes, i])].sort((a, b) => a[0] - b[0])[0];
+  if (l && l[0] < 26) { noter(); l[1].splice(l[2], 1); garderNotes(); majOutil(); dessiner(); }
+}
 /** Loupe : montre ce que le doigt cache. */
-function loupe(d) {
-  const [x, y] = versEcran(vise.p), R = 58, Z = 2.6;
+function loupe(d, p) {
+  const [x, y] = versEcran(p), R = 58, Z = 2.6;
   const cx = Math.max(R + 6, Math.min(W - R - 6, x)), cy = y > 2 * R + 60 ? y - R - 46 : y + R + 60;
   g.save();
   g.beginPath(); g.arc(cx, cy, R, 0, 7); g.clip();
   g.fillStyle = '#3a3a3a'; g.fillRect(cx - R, cy - R, 2 * R, 2 * R);
-  photo({x: cx - vise.p[0] * E * Z, y: cy - vise.p[1] * E * Z, w: image.width * E * Z, h: image.height * E * Z}, d);
+  photo({x: cx - p[0] * E * Z, y: cy - p[1] * E * Z, w: image.width * E * Z, h: image.height * E * Z}, d);
   g.restore();
   for (const [c, e] of [['rgba(0,0,0,.6)', 3], ['#fff', 1.2]]) {
     trait([[cx - 14, cy], [cx + 14, cy]], c, e); trait([[cx, cy - 14], [cx, cy + 14]], c, e);
@@ -701,6 +844,7 @@ function unCorps(C, {genre, pts}) {
 
 // ---------------------------------------------------------------- gestes
 const doigts = new Map();
+let stylet = null;                                 // stylet posé : la paume est ignorée
 let pince = null, tape = 0, bouge = false, depart = null;
 const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 function etatPince() {
@@ -709,14 +853,19 @@ function etatPince() {
 }
 cv.addEventListener('pointerdown', e => {
   if (!image || verrou) return;
+  if (stylet !== null && e.pointerType === 'touch') return;
+  if (e.pointerType === 'pen') { stylet = e.pointerId; doigts.clear(); trace = vise = null; }
   try { cv.setPointerCapture(e.pointerId); } catch { /* rien */ }
   const p = pos(e);
   doigts.set(e.pointerId, p);
-  if (doigts.size === 2) { vise = null; bouge = true; pince = etatPince(); dessiner(); return; }
+  if (doigts.size === 2) { vise = trace = null; bouge = true; pince = etatPince(); dessiner(); return; }
   if (doigts.size > 2) return;
   bouge = false;
   depart = p;
-  if (outil) {
+  if (crayon && o.forme !== 'gomme') {
+    trace = {t: o.forme, p: [versPhoto(...p)], c: o.couleur_dessin, e: o.ep_dessin};
+    dessiner();
+  } else if (outil) {
     // reprendre l'extrémité d'une mesure, sinon viser un nouveau point
     const seuil = e.pointerType === 'mouse' ? 10 : 24;
     let pres = null;
@@ -741,36 +890,56 @@ cv.addEventListener('pointermove', e => {
     return;
   }
   if (Math.hypot(p[0] - depart[0], p[1] - depart[1]) > 8) bouge = true;
-  if (vise) {
+  if (trace) {
+    if (trace.t === 'libre') {
+      const l = e.getCoalescedEvents?.() || [];
+      for (const v of l.length ? l : [e]) {
+        const q = versPhoto(...pos(v)), z = trace.p.at(-1);
+        if (Math.hypot(q[0] - z[0], q[1] - z[1]) * E >= 1.5) trace.p.push(q);
+      }
+    } else trace.p = trace.t === 'point' ? [versPhoto(...p)] : [trace.p[0], versPhoto(...p)];
+    dessiner();
+  } else if (vise) {
     if (vise.type === 'bout') {
       vise.p = [vise.p[0] + (p[0] - av[0]) / E, vise.p[1] + (p[1] - av[1]) / E];
       mesures[vise.i] = mesures[vise.i].map((q, j) => j === vise.j ? vise.p : q);
     } else vise.p = versPhoto(...p);
     dessiner();
-  } else if (!outil && bouge) {
+  } else if (!outil && !crayon && bouge) {
     ox += p[0] - av[0]; oy += p[1] - av[1];
     ajuste = false; borner(); dessiner();
   }
 });
 function fin(e) {
+  if (e.pointerId === stylet) stylet = null;
   if (!doigts.has(e.pointerId)) return;
   doigts.delete(e.pointerId);
   if (doigts.size === 2) pince = etatPince();
   if (doigts.size) { depart = [...doigts.values()][0]; return; }
-  if (vise) {
+  if (trace) {
+    const f = trace, l = i => f.p.map(q => q[i]);
+    trace = null;
+    const taille = Math.max(...[0, 1].map(i => l(i).reduce((a, b) => Math.max(a, b)) - l(i).reduce((a, b) => Math.min(a, b)))) * E;
+    if (e.type === 'pointerup' && (f.t === 'point' || taille > 6)) { noter(); formes.push(f); garderNotes(); }
+    majOutil();
+    dessiner();
+  } else if (crayon) {
+    if (!bouge && e.type === 'pointerup') gommer(depart);
+  } else if (vise) {
     if (e.type === 'pointercancel') {
       if (vise.type === 'bout') mesures[vise.i] = mesures[vise.i].map((q, j) => j === vise.j ? vise.avant : q);
     } else if (vise.type === 'point') {
       if (!debut) debut = vise.p;
-      else if (Math.hypot(vise.p[0] - debut[0], vise.p[1] - debut[1]) * E > 5) { mesures.push([debut, vise.p]); debut = null; }
+      else if (Math.hypot(vise.p[0] - debut[0], vise.p[1] - debut[1]) * E > 5) { noter(); mesures.push([debut, vise.p]); debut = null; }
     }
     vise = null;
-    base('mesures', mesures);
+    garderNotes();
     majOutil();
     dessiner();
   } else if (!bouge && !outil && e.type === 'pointerup') {
     const t = performance.now();
-    if (t - tape < 320) { ajuster(); tape = 0; } else tape = t;
+    if (t - tape < 320) { position = avant; garderNotes(); ajuster(); tape = 0; }   // le premier toucher ne comptait pas
+    else { tape = t; pointer(depart); }
   }
 }
 cv.addEventListener('pointerup', fin);
@@ -789,6 +958,7 @@ const ICONES = {
   corps: '<circle cx="12" cy="4.5" r="2"/><path d="M12 6.5V14M6 10l6-2 6 2M12 14l-3.5 7M12 14l3.5 7"/>',
   regles: '<path d="M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4"/>',
   mesurer: '<path d="M5 19L19 5"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/>',
+  dessiner: '<path d="M4 20l1.2-4.6L16.5 4.1l3.4 3.4L8.6 18.8zM14 6.6l3.4 3.4"/>',
   verrou: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
   reglages: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   masquer: '<path d="M4 5h16v14H4zM8 15h8"/><path d="M12 8v4M10.3 10.5L12 12.2l1.7-1.7"/>'};
@@ -819,8 +989,13 @@ bouton('visage', 'Visage', () => basculer('visage'), o.visage);
 bouton('corps', 'Corps', () => basculer('corps'), o.corps);
 bouton('gris', 'N&B', () => basculer('gris'), o.gris);
 bouton('mesurer', 'Mesurer', () => {
-  outil = !outil; debut = vise = null;
-  presse('mesurer', outil); majOutil(); dessiner();
+  outil = !outil; crayon = false; debut = vise = trace = null;
+  presse('mesurer', outil); presse('dessiner', false); majOutil(); dessiner();
+}, false);
+bouton('dessiner', 'Dessiner', () => {
+  crayon = !crayon; outil = false; debut = vise = trace = null;
+  if (crayon && !o.dessin) { regler('dessin', true); champs.dessin.checked = true; }
+  presse('dessiner', crayon); presse('mesurer', false); majOutil(); dessiner();
 }, false);
 bouton('reglages', 'Réglages', () => panneau($('panneau').hidden), false);
 bouton('verrou', 'Verrouiller', () => {
@@ -840,14 +1015,29 @@ function plein(v) {
   $('rendre').hidden = !v;
 }
 function majOutil() {
-  $('outils').hidden = !outil || !image;
+  $('outils').hidden = !(outil || crayon) || !image;
+  $('consigne').hidden = crayon;
+  $('forme').hidden = $('encre').hidden = !crayon;
   $('consigne').textContent = T(debut ? 'Second point' : 'Premier point');
-  $('annuler').disabled = $('effacer').disabled = !debut && !mesures.length;
+  $('annuler').disabled = !debut && !histo.length;
+  $('effacer').disabled = crayon ? !formes.length : !debut && !mesures.length;
 }
 $('rendre').onclick = () => plein(false);
 $('fermer').firstChild.onclick = () => panneau(false);
-$('annuler').onclick = () => { if (debut) debut = null; else mesures.pop(); base('mesures', mesures); majOutil(); dessiner(); };
-$('effacer').onclick = () => { debut = null; mesures = []; base('mesures', mesures); majOutil(); dessiner(); };
+$('annuler').onclick = () => {
+  if (debut) debut = null; else if (histo.length) [mesures, formes] = histo.pop();
+  garderNotes(); majOutil(); dessiner();
+};
+$('effacer').onclick = () => {
+  noter();
+  if (crayon) formes = []; else { debut = null; mesures = []; }
+  garderNotes(); majOutil(); dessiner();
+};
+for (const [v, t] of [['libre', 'Tracé libre'], ['trait', 'Trait'], ['ovale', 'Ovale'], ['point', 'Point'], ['gomme', 'Gomme']]) $('forme').append(new Option(T(t), v));
+$('forme').value = o.forme;
+$('forme').onchange = () => regler('forme', $('forme').value);
+$('encre').value = o.couleur_dessin;
+$('encre').oninput = () => regler('couleur_dessin', $('encre').value);
 $('ouvrir2').onclick = ouvrir;
 $('fichier').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) charger(f); };
 document.addEventListener('paste', e => { const f = [...e.clipboardData.files].find(x => x.type.startsWith('image/')); if (f) charger(f); });
@@ -855,9 +1045,9 @@ document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) charger(f); });
 
 // ---------------------------------------------------------------- réglages
-const suivis = [];
+const suivis = [], champs = {};                    // champs à mettre à jour quand une photo reprend ses réglages
 function regler(c, v) { o[c] = v; garder(); majAide(); dessiner(); }
-function reglerFeuille(c, v) { regler(c, v); ajuster(); }
+function reglerFeuille(c, v) { regler(c, v); ajuster(); garderNotes(); }
 function titre(t) { const h = document.createElement('h2'); h.textContent = T(t); $('panneau').append(h); }
 function ligne(t, ...el) {
   const l = document.createElement('label');
@@ -877,7 +1067,7 @@ function curseur(t, c, min, max, suf = '') {
   return ligne(t, i, s);
 }
 function cm(t, c, min, max, fn) {
-  const i = entree('number', {min, max, step: .1, inputMode: 'decimal'});
+  const i = champs[c] = entree('number', {min, max, step: .1, inputMode: 'decimal'});
   i.value = o[c];
   i.onchange = () => {
     const v = parseFloat(i.value);
@@ -886,15 +1076,30 @@ function cm(t, c, min, max, fn) {
   };
   return ligne(T(t) + ' (cm)', i);
 }
+/** Longueur sans limite, gardée en cm, saisie en mètres si l'unité est le mètre. */
+const dims = [];
+const majDims = () => dims.forEach(f => f());
+function dim(t, c, min, fn) {
+  const i = entree('number', {min: 0, step: 'any', inputMode: 'decimal'}), l = ligne(t, i), k = () => o.unite === 'm' ? 100 : 1;
+  const montrer = () => { i.value = +(o[c] / k()).toFixed(4); l.firstChild.textContent = `${T(t)} (${iso(k() > 1 ? 'm' : 'cm')})`; };
+  i.onchange = () => {
+    const v = parseFloat(i.value) * k();
+    if (v > 0 && isFinite(v)) fn(c, Math.max(min, v));
+    montrer();
+  };
+  dims.push(montrer);
+  montrer();
+  return l;
+}
 function choix(t, c, vals, fn) {
-  const s = document.createElement('select');
+  const s = champs[c] = document.createElement('select');
   for (const [v, n] of vals) s.append(new Option(T(n), v));
   s.value = o[c];
   s.onchange = () => fn(c, s.value);
   return ligne(t, s);
 }
 function cocher(t, c, fn = regler) {
-  const i = entree('checkbox', {checked: o[c]});
+  const i = champs[c] = entree('checkbox', {checked: o[c]});
   i.onchange = () => fn(c, i.checked);
   return ligne(t, i);
 }
@@ -919,11 +1124,20 @@ const actif = (l, f) => suivis.push(() => { l.classList.toggle('non', !f()); l.q
 const visible = (l, f) => suivis.push(() => { l.hidden = !f(); });
 
 titre('Feuille et mesures');
-choix('Format', 'format', [['A4', 'A4'], ['A3', 'A3'], ['libre', 'Libre']], reglerFeuille);
-visible(choix('Orientation', 'orientation', [['auto', 'Automatique'], ['portrait', 'Portrait'], ['paysage', 'Paysage']], reglerFeuille), () => o.format !== 'libre');
-visible(cm('Marge', 'marge', 0, 8, reglerFeuille), () => o.format !== 'libre');
-visible(cm('Largeur du dessin', 'papier', 2, 300, reglerFeuille), () => o.format === 'libre');
-choix('Unité', 'unite', [['cm', 'cm'], ['mm', 'mm']], regler);
+choix('Format', 'format', [['A4', 'A4'], ['A3', 'A3'], ['toile', 'Toile'], ['libre', 'Libre']], reglerFeuille);
+const papier = () => o.format === 'A4' || o.format === 'A3', toileOk = () => o.format === 'toile';
+choix('Unité', 'unite', [['mm', 'mm'], ['cm', 'cm'], ['m', 'm']], (c, v) => { regler(c, v); majDims(); });
+visible(choix('Orientation', 'orientation', [['auto', 'Automatique'], ['portrait', 'Portrait'], ['paysage', 'Paysage']], reglerFeuille), papier);
+visible(cm('Marge', 'marge', 0, 8, reglerFeuille), papier);
+visible(dim('Largeur de la toile', 'toile_l', 1, reglerFeuille), toileOk);
+visible(dim('Hauteur de la toile', 'toile_h', 1, reglerFeuille), toileOk);
+visible(action('Hauteur selon la photo', () => {
+  if (!image) return;
+  reglerFeuille('toile_h', +(o.toile_l * image.height / image.width).toFixed(4));
+  majDims();
+}), toileOk);
+visible(aide(T('Toile, mur ou fresque : aucune limite de taille. La photo est centrée sans être déformée.')), toileOk);
+visible(dim('Largeur du dessin', 'papier', 1, reglerFeuille), () => o.format === 'libre');
 action('Calibrer la taille réelle…', () => {
   $('calib').hidden = false;
   $('calibVal').value = o.pxcm;
@@ -931,13 +1145,20 @@ action('Calibrer la taille réelle…', () => {
 });
 titre('Grille');
 choix('Régler par', 'grille_mode', [['nombre', 'Nombre'], ['taille', 'Taille']], regler);
-visible(curseur('Cases en largeur', 'colonnes', 2, 40), () => o.grille_mode === 'nombre');
-visible(cm('Côté des cases', 'case_cm', .5, 20, regler), () => o.grille_mode === 'taille');
+visible(curseur('Cases en largeur', 'colonnes', 2, 200), () => o.grille_mode === 'nombre');
+visible(dim('Côté des cases', 'case_cm', .1, regler), () => o.grille_mode === 'taille');
 curseur('Épaisseur', 'epaisseur', 1, 6);
 curseur('Opacité', 'opacite', 10, 100, ' %');
 teinte('Couleur', 'couleur_grille');
 cocher('Numéroter les cases', 'numeros');
 const tracer = aide();
+titre('Dessin');
+cocher('Distances aux bords au toucher', 'bords');
+aide(T('Touchez un endroit de la photo : ses distances aux quatre bords du papier s\'affichent. Touchez-le de nouveau pour les enlever.'));
+cocher('Afficher mes repères', 'dessin');
+curseur('Épaisseur', 'ep_dessin', 1, 8);
+curseur('Opacité', 'op_dessin', 10, 100, ' %');
+aide(T('Vos repères et mesures sont gardés pour chaque photo, sans copier la photo.'));
 titre('Repères du visage');
 choix('Modèle', 'modele', [['detaille', 'Détaillé'], ['loomis', 'Loomis'], ['plans', 'Plans']], (c, v) => { regler(c, v); if (!o.visage) basculer('visage'); });
 for (const [m, t, c] of [['detaille', 'Points', 'points'], ['detaille', 'Contours', 'contours'],
@@ -955,7 +1176,8 @@ for (const [t, c] of [['Articulations', 'c_points'], ['Squelette', 'c_os'], ['Ax
 curseur('Opacité', 'op_corps', 10, 100, ' %');
 teinte('Couleur', 'couleur_corps');
 titre('Appareil');
-choix('Langue', 'langue', LANGUES, async (c, v) => { regler(c, v); await base('mesures', mesures); location.reload(); });
+choix('Langue', 'langue', LANGUES, async (c, v) => { regler(c, v); if (fichierPhoto) await base('photo', fichierPhoto); location.reload(); });
+cocher('Rouvrir la dernière photo au démarrage (garde une copie)', 'reprise', (c, v) => { regler(c, v); base('photo', v && fichierPhoto ? fichierPhoto : null); });
 cocher('Garder l\'écran allumé', 'eveil', (c, v) => { regler(c, v); eveiller(); });
 const horsLigne = action('Tout télécharger pour l\'usage hors ligne', async () => {
   horsLigne.disabled = true;
@@ -984,7 +1206,7 @@ function majAide() {
   suivis.forEach(f => f());
   if (!image) { tracer.textContent = ''; return; }
   const lc = largeur(), hc = lc * image.height / image.width, c = caseCm(), f = feuille();
-  tracer.textContent = T('À tracer : cases de {}, photo de {}', iso(o.unite === 'mm' ? fr(c * 10, 1) + ' mm' : fr(c, 2) + ' cm'),
+  tracer.textContent = T('À tracer : cases de {}, photo de {}', iso(o.unite === 'mm' ? fr(c * 10, 1) + ' mm' : o.unite === 'm' ? fr(c / 100, 3) + ' m' : fr(c, 2) + ' cm'),
     iso(nombre(lc, false) + ' × ' + nombre(hc)));
   if (f) tracer.textContent = T('{}, à {} du bord gauche et {} du haut', tracer.textContent, nombre((f[0] - lc) / 2), nombre((f[1] - hc) / 2));
   tracer.textContent += '.';
@@ -1027,8 +1249,13 @@ if (!APK && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.j
 majAide();
 majOutil();
 (async () => {
+  // photo présente : option cochée, changement de langue, ou version précédente de l'application
   const [p, m] = [await base('photo'), await base('mesures')];
-  if (p && !image && await charger(p, true) && Array.isArray(m)) { mesures = m; majOutil(); dessiner(); }
+  if (p && !image && await charger(p, true) && Array.isArray(m) && m.length && !mesures.length) {
+    mesures = m; garderNotes(); majOutil(); dessiner();
+  }
+  base('mesures', null);
+  if (p && !o.reprise) base('photo', null);
 })();
 /** Bouton Retour d'Android : vrai s'il restait quelque chose à fermer. */
 window.retour = () => {
@@ -1036,7 +1263,9 @@ window.retour = () => {
   else if (!$('panneau').hidden) panneau(false);
   else if ($('barre').hidden) plein(false);
   else if (outil) boutons.mesurer.click();
+  else if (crayon) boutons.dessiner.click();
+  else if (position) { position = null; garderNotes(); dessiner(); }
   else return false;
   return true;
 };
-window.__pm = {get etat() { return {E, ox, oy, W, H, mesures, debut, lesVisages, lesCorps, occupe, o, image, verrou, ajuste}; }, pxCm: () => pxCm(), largeur, page};
+window.__pm = {get etat() { return {E, ox, oy, W, H, mesures, formes, position, trace, cleNotes, debut, lesVisages, lesCorps, occupe, o, image, verrou, ajuste}; }, pxCm: () => pxCm(), largeur, page};
